@@ -22,6 +22,20 @@ python3 ldpc_5g.py --k 120 --rate 0.2 --BG 2
 python3 main.py -c experiments/experiment_gallager_a.json --no-run-plots
 ```
 
+To compare a DE-optimized `5x10` protograph against regular `(3, 6)` PEG under
+Gallager A (`100` iterations, `Zc = 1024`, hard-decision BPSK), first place or
+generate the lifted shift matrices in `ldpc_qc_data/` and expand them into
+`codes/` (ignored by Git):
+
+```console
+python3 ldpc_qc_matrix.py -c de_vs_peg_ours_5x10.txt --Zc 1024
+python3 ldpc_qc_matrix.py -c peg_regular_3_6_5x10.txt --Zc 1024
+python3 main.py -c experiments/experiment_gallager_a_de_vs_peg.json
+```
+
+This starts the Plotly dashboards on ports `8888` and `8889`, and writes
+postprocessed tables to `data/` when the dashboards are opened.
+
 For the erasure-add probabilistic momentum gradient descent bit-flipping decoder,
 use the algorithm name `erasure add probabilistic momentum gradient descent
 bit-flipping`. Its decoder parameters are:
