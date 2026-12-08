@@ -1,0 +1,87 @@
+{
+  "experiment": {
+    "modulation": "bpsk",
+    "channel_output": "hard",
+    "codec": [
+      {
+        "type": "BinaryLdpcCodec",
+        "algorithm": "gallager a",
+        "src_dir": "codes",
+        "code": "de_vs_peg_ours_5x10_Zc1024.json",
+        "n_iterations": 100,
+        "llr_type": "float32"
+      },
+      {
+        "type": "BinaryLdpcCodec",
+        "algorithm": "gallager a",
+        "src_dir": "codes",
+        "code": "peg_regular_3_6_5x10_Zc1024.json",
+        "n_iterations": 100,
+        "llr_type": "float32"
+      }
+    ]
+  },
+  "simulation": {
+    "n_workers": 8,
+    "snr_range": [
+      3.240647,
+      3.071281,
+      2.911452,
+      2.759754,
+      2.615076,
+      2.476523,
+      2.343363,
+      2.278612,
+      2.21499,
+      2.152436,
+      2.121541,
+      2.090894,
+      2.060486,
+      2.030312,
+      2.000366,
+      1.970642,
+      1.941135,
+      1.91184,
+      1.882752,
+      1.853866,
+      1.825176,
+      1.796679,
+      1.76837,
+      1.740245,
+      1.712299,
+      1.684529,
+      1.656931,
+      1.629502,
+      1.602236,
+      1.575132,
+      1.548185,
+      1.521393,
+      1.468258,
+      1.415704,
+      1.312245,
+      1.210847,
+      1.062285,
+      0.917573,
+      0.72995,
+      0.547709
+    ],
+    "max_errors": 300,
+    "min_error_prob": 1e-07,
+    "chunk_size": 10,
+    "max_experiments": 150000,
+    "snr_precision": 6,
+    "log_file": "log_simulator_gallager_a_de_vs_peg.log"
+  },
+  "postprocessing": {
+    "confidence_level": 0.95,
+    "pe_threshold": 0.95,
+    "max_degree": 15,
+    "max_degree_ratio": 3,
+    "regression_type": "polynomial"
+  },
+  "visualization": {
+    "ip_address": "127.0.0.1",
+    "start_port": 8888,
+    "update_ms": 5000
+  }
+}

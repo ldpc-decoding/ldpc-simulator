@@ -19,5 +19,7 @@ codes/*.json
 codes/*.txt
 codes/*.alist
 
+ldpc_qc_data/*_binary.txt
+
 lbc_encoder/*.o
 lbc_encoder/*.so
