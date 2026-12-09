@@ -1,3 +1,4 @@
+from .bin_ldpc_bec import BinLdpcBecDecoder
 from .bin_ldpc_bf import BinLdpcBfDecoder
 from .bin_ldpc_gallager_a import BinLdpcGallagerADecoder
 from .bin_ldpc_ms import BinLdpcMsDecoder
@@ -24,6 +25,7 @@ from .bin_ldpc_gf import BinLdpcGfDecoder
 from .cpp_bin_ldpc_gf import CppBinLdpcGfDecoder
 
 _DECODER_TYPES = {
+    "bec": BinLdpcBecDecoder,
     "bit-flipping": BinLdpcBfDecoder,
     "gallager a": BinLdpcGallagerADecoder,
     "min-sum": BinLdpcMsDecoder,

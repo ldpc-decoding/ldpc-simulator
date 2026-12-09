@@ -20,6 +20,11 @@ class BecDecoder:
 
     def decode(self, received, max_iterations=50):
         """Return the decoded word, leaving any unresolved positions as -1."""
+        decoded, _ = self._decode_with_iterations(received, max_iterations=max_iterations)
+        return decoded
+
+    def _decode_with_iterations(self, received, max_iterations=50):
+        """Decode ``received`` and return ``(decoded, iterations_used)``."""
         channel = np.asarray(received)
         if (
             channel.shape != (self._num_bits,)
@@ -36,24 +41,29 @@ class BecDecoder:
 
         channel = channel.astype(np.int8)
         decoded = channel.copy()
-        bit_to_check = channel[self._edge_bits]
-        for _ in range(max_iterations):
-            check_to_bit = self._check_messages(bit_to_check)
-            decoded, known_count = self._bit_decisions(channel, check_to_bit)
-            if np.all(decoded != ERASURE):
-                break
+        iterations_used = 0
+        if np.any(decoded == ERASURE):
+            bit_to_check = channel[self._edge_bits]
+            for iteration in range(1, int(max_iterations) + 1):
+                check_to_bit = self._check_messages(bit_to_check)
+                decoded, known_count = self._bit_decisions(channel, check_to_bit)
+                iterations_used = iteration
+                if np.all(decoded != ERASURE):
+                    break
 
-            # An outgoing message excludes the recipient's incoming message.
-            other_known = known_count[self._edge_bits] - (check_to_bit != ERASURE)
-            next_bit_to_check = np.where(other_known > 0, decoded[self._edge_bits], ERASURE)
-            if np.array_equal(next_bit_to_check, bit_to_check):
-                break
-            bit_to_check = next_bit_to_check
+                # An outgoing message excludes the recipient's incoming message.
+                other_known = known_count[self._edge_bits] - (check_to_bit != ERASURE)
+                next_bit_to_check = np.where(
+                    other_known > 0, decoded[self._edge_bits], ERASURE
+                )
+                if np.array_equal(next_bit_to_check, bit_to_check):
+                    break
+                bit_to_check = next_bit_to_check
 
         missing, parity = self._check_inputs(decoded[self._edge_bits])
         if np.any((missing == 0) & (parity != 0)):
             raise ValueError("Known bits violate a parity check")
-        return decoded
+        return decoded, iterations_used
 
     def _check_inputs(self, messages):
         missing = np.bincount(self._edge_checks[messages == ERASURE], minlength=self._num_checks)

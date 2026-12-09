@@ -29,7 +29,7 @@ class PlotServer:
     """
     Create/run Dash application server
     """
-    def __init__(self, plot_title, settings, postproc_instance):
+    def __init__(self, plot_title, settings, postproc_instance, grid_spec=None):
         # Disable HTML log
         log = logging.getLogger('werkzeug')
         log.setLevel(logging.ERROR)
@@ -37,6 +37,7 @@ class PlotServer:
         self.settings = settings
         self.title = plot_title
         self.postproc = postproc_instance
+        self.grid_spec = grid_spec or postproc_instance.channel_desc.grid_spec
 
     def styling(self, fig):
         """
@@ -54,7 +55,7 @@ class PlotServer:
                 'minor': {'showgrid': True}
             },
             xaxis={
-                'title': 'Signal to noise ratio, [dB]',
+                'title': self.grid_spec.axis_label,
                 'minor': {'showgrid': True}
             },
             template='plotly_dark',
@@ -78,8 +79,11 @@ class PlotServer:
         if data is None:
             return fig
 
+        x_vals = data[self.grid_spec.param_name]
+        in_ber_label = self.grid_spec.in_ber_label
+
         fig.add_trace(go.Scatter(
-            x=data['snr'],
+            x=x_vals,
             y=data['fer'],
             error_y={
                 'type': 'data',
@@ -91,29 +95,29 @@ class PlotServer:
             name='Simulated FER'
         ))
         fig.add_scatter(
-            x=data['snr'],
+            x=x_vals,
             y=data['fer_fit'],
             name='FER Fit (Bernoulli loss)'
         )
         fig.add_scatter(
-            x=data['snr'],
+            x=x_vals,
             y=data['in_ber'],
             mode='markers',
-            name='Uncoded BER'
+            name=in_ber_label
         )
         fig.add_scatter(
-            x=data['snr'],
+            x=x_vals,
             y=data['in_ber_ref'],
-            name='Uncoded BER (theory)'
+            name=f'{in_ber_label} (theory)'
         )
         fig.add_scatter(
-            x=data['snr'],
+            x=x_vals,
             y=data['ber'],
             mode='markers',
             name='Simulated BER'
         )
         fig.add_scatter(
-            x=data['snr'],
+            x=x_vals,
             y=data['ber_fit'],
             name='Output BER Fit (Bernoulli loss)'
         )

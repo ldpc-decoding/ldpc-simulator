@@ -109,39 +109,60 @@ def str2num(strnum):
         return float(strnum)
 
 
-def read_array(snr_range):
+def read_array(param_range):
     """
-    Read SNR range from different formats
-    - Single number as a string
+    Read channel parameter range from different formats
+    - Single number (scalar or string)
     - MATLAB-style string:
         '-10:10' -> [-10, -9, ..., 9, 10],
-        '-10:0.1:10' -> [-10, -9.9, ..., 9.9., 10.0]
+        '-10:0.1:10' -> [-10, -9.9, ..., 9.9, 10.0]
     - python list
     - np.array()
     """
-    if isinstance(snr_range, str):
-        if snr_range == '':
-            return None
-        split = snr_range.split(':')
-        if len(split) == 1:
-            return np.array(str2num(split[0]))
-        if len(split) == 2:
-            return np.arange(str2num(split[0]), str2num(split[1]) + 1)
-        if len(split) == 3:
-            return np.arange(
-                str2num(split[0]),
-                str2num(split[2]) + str2num(split[1]),
-                str2num(split[1])
-            )
+    if isinstance(param_range, bool):
         raise ValueError('Incorrect format of the range')
-    if isinstance(snr_range, list):
-        if not snr_range:
+    if isinstance(param_range, (int, float, np.number)):
+        return np.atleast_1d(param_range)
+    if isinstance(param_range, str):
+        if param_range == '':
             return None
-        snr_range = np.array(snr_range)
-    if isinstance(snr_range, np.ndarray):
-        if len(snr_range.shape) > 1:
+        split = param_range.split(':')
+        if len(split) == 1:
+            return np.atleast_1d(str2num(split[0]))
+        if len(split) == 2:
+            start, stop = str2num(split[0]), str2num(split[1])
+            if not (np.isfinite(start) and np.isfinite(stop)):
+                raise ValueError('Range endpoints must be finite')
+            is_int = isinstance(start, int) and isinstance(stop, int)
+            dtype = int if is_int else float
+            if stop < start:
+                return np.array([], dtype=dtype)
+            count = (stop - start) + 1 if is_int else int(np.floor((stop - start) + 1e-9)) + 1
+            return start + np.arange(count, dtype=dtype)
+        if len(split) == 3:
+            start, step, stop = str2num(split[0]), str2num(split[1]), str2num(split[2])
+            if not (np.isfinite(start) and np.isfinite(step) and np.isfinite(stop)):
+                raise ValueError('Range parameters must be finite')
+            if step == 0:
+                raise ValueError('Range step must be non-zero')
+            is_int = all(isinstance(val, int) for val in (start, step, stop))
+            dtype = int if is_int else float
+            if (step > 0 and stop < start) or (step < 0 and stop > start):
+                return np.array([], dtype=dtype)
+            if is_int:
+                count = (stop - start) // step + 1
+                return start + np.arange(count, dtype=int) * step
+            count = int(np.floor((stop - start) / step + 1e-9)) + 1
+            return start + np.arange(count, dtype=float) * step
+        raise ValueError('Incorrect format of the range')
+    if isinstance(param_range, list):
+        if not param_range:
+            return None
+        param_range = np.array(param_range)
+    if isinstance(param_range, np.ndarray):
+        if len(param_range.shape) > 1:
             raise ValueError('Range must be an 1-D array')
-        return snr_range
+        return np.atleast_1d(param_range)
     raise ValueError('Incorrect format of the range')
 
 

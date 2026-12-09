@@ -400,6 +400,20 @@ class BinaryLdpcCodec(BinaryCodecBase):
         return msg
 
 
+class BecCodec(BinaryLdpcCodec):
+    """Binary LDPC codec specialized for the BEC peeling decoder."""
+
+    def __init__(self, **kwargs):
+        algorithm = kwargs.get("algorithm")
+        if algorithm is not None and algorithm != "bec":
+            raise ValueError(
+                f"BecCodec only supports algorithm 'bec', got {algorithm!r}"
+            )
+        kwargs["algorithm"] = "bec"
+        kwargs.setdefault("n_iterations", 50)
+        super().__init__(**kwargs)
+
+
 def instantiate_codec(**kwargs):
     """
     Generate codec instance from configuration provided by experiment file

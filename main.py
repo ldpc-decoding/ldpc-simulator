@@ -1,6 +1,8 @@
 """
 Main function
 """
+import json
+import os
 # Numpy is required for single_run function only
 import numpy as np
 
@@ -25,19 +27,76 @@ def compile_all():
     lbc_compile()  # Low-complexity encoder
 
 
-def single_run(config_filename='experiment.json', snr_db=-8.0):
+def _codec_needs_cpp(codec_cfg):
+    if not isinstance(codec_cfg, dict):
+        return False
+    codec_type = str(codec_cfg.get('type', '')).lower()
+    algorithm = str(codec_cfg.get('algorithm', '')).lower()
+    if 'soft' in codec_type or 'cpp' in algorithm:
+        return True
+    src_dir = codec_cfg.get('src_dir')
+    code_file = codec_cfg.get('code')
+    if isinstance(src_dir, str) and isinstance(code_file, str):
+        code_path = os.path.join(src_dir, code_file)
+        if os.path.isfile(code_path):
+            try:
+                with open(code_path, 'r', encoding='utf-8') as fdesc:
+                    code_cfg = json.load(fdesc)
+                if isinstance(code_cfg, dict) and code_cfg.get('generator') is not None:
+                    return True
+            except (OSError, json.JSONDecodeError):
+                return False
+    return False
+
+
+def _needs_cpp_compile(config):
+    """Return True if the experiment configuration requires C++ shared libraries."""
+    if not isinstance(config, dict):
+        return False
+    experiment = config.get('experiment')
+    if not isinstance(experiment, dict):
+        return False
+
+    channel = config.get('channel')
+    if channel is None:
+        exp_channel = experiment.get('channel', 'awgn')
+        channels = exp_channel if isinstance(exp_channel, list) else [exp_channel]
+    else:
+        channels = [channel]
+
+    if any(isinstance(ch, str) and ch.strip().lower() == 'awgn' for ch in channels):
+        return True
+
+    codecs = experiment.get('codec')
+    codec_list = codecs if isinstance(codecs, list) else [codecs]
+    return any(_codec_needs_cpp(codec_cfg) for codec_cfg in codec_list)
+
+
+def single_run(config_filename='experiment.json', channel_param=-8.0, *, snr_db=None):
     """
     This function instantiates the experiment and performs a single test.
     When creating a new experiment, check that this run is succesful
     """
     # Works only with single experiment (do not specify lists of parameters)
     config = load_json(config_filename)
+    exp_cfg = dict(config['experiment'])
+    if 'channel' in config:
+        exp_channel = exp_cfg.get('channel')
+        if exp_channel is not None and exp_channel != config['channel']:
+            raise ValueError(
+                f"Experiment channel {exp_channel!r} conflicts with top-level channel "
+                f"{config['channel']!r}"
+            )
+        exp_cfg['channel'] = config['channel']
+    else:
+        exp_cfg.setdefault('channel', 'awgn')
     # Create experiment settings
-    exp_settings = LdpcExperimentSettings(**config['experiment'])
+    exp_settings = LdpcExperimentSettings(**exp_cfg)
     # Create experiment instance
     exp_instance = LdpcExperimentInstance(exp_settings)
     # Perform single run and print the output
-    data = exp_instance.run(snr_db, np.random.default_rng(seed=1))
+    param = channel_param if snr_db is None else snr_db
+    data = exp_instance.run(param, np.random.default_rng(seed=1))
     print(data)
 
 
@@ -46,20 +105,8 @@ def main():
 
     args = cmdline_argparser()
     config = load_json(args.config)
-    channel = config.get('channel', 'awgn')
-    if channel == 'bec':
-        from bec_experiment import run_bec_experiment
-
-        try:
-            output = run_bec_experiment(config, config_path=args.config)
-        except (KeyError, OSError, TypeError, ValueError) as exc:
-            raise SystemExit(f'BEC experiment failed: {exc}') from exc
-        print(f'BEC results: {output}')
-        return
-    if channel != 'awgn':
-        raise SystemExit(f'Unsupported channel: {channel!r}')
-
-    compile_all()
+    if _needs_cpp_compile(config):
+        compile_all()
     run_all_experiments(LdpcExperimentSettings, LdpcExperimentInstance, LdpcDataEntry, args=args)
 
 

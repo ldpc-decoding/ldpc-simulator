@@ -6,11 +6,11 @@ import os
 import dataclasses
 import numpy as np
 
+from channels import ChannelDescriptor, create_channel_descriptor
 from codec_impl import instantiate_codec
 
 
 from simulator_awgn_python.data_storage import DataEntry
-from simulator_awgn_python.channel import AwgnQAMChannel
 from simulator_awgn_python.tools import dir_exists
 from simulator_awgn_python.settings import HLINE_STR
 
@@ -35,13 +35,14 @@ class LdpcExperimentSettings:
     """
     LDPC experiment parameters
     """
-    # Channel settings
-    #  - Modulation (a required parameter for simulations)
-    modulation: str
-    #  - Channel output ('soft' or 'hard')
-    channel_output: str
     # Codec settings (to be parsed further)
     codec: dict  # Full settings (to be passed to a specific decoder)
+    # Channel settings
+    channel: str = 'awgn'
+    #  - Modulation (required for AWGN simulations)
+    modulation: str | None = None
+    #  - Channel output ('soft', 'hard', 'received', or 'erasure')
+    channel_output: str | None = None
 
     # Parameters to be filled at post_init
     data_dir: str = 'data'  # Directory where the simulation results will be saved
@@ -49,23 +50,28 @@ class LdpcExperimentSettings:
     title: str = ''  # To generate a live-plot title
     inf_bits_count: int = 0  # To estimate the simulation bit-rate
     codec_info: str = ''  # Human-readable codec information
+    channel_desc: ChannelDescriptor | None = None
 
     def __post_init__(self):
         # Check that data directory is correct
         dir_exists(self.data_dir)
         # Check channel parameters
-        if self.channel_output not in ['soft', 'hard', 'received']:
-            raise ValueError(f'Channel output {self.channel_output} is not supported')
+        self.channel_desc = create_channel_descriptor(
+            self.channel,
+            modulation=self.modulation,
+            channel_output=self.channel_output,
+        )
         codec_instance = instantiate_codec(**self.codec)
 
         self.filename = os.path.join(
             self.data_dir,
             codec_instance.get_filename_template() + '_' +
-            self.modulation + '_' + self.channel_output + '.pickle'
+            self.channel_desc.filename_suffix() + '.pickle'
         )
+        dir_exists(self.filename)
         self.title = (
             codec_instance.get_title_template() +
-            ', modulation ' + self.modulation + '-' + self.channel_output
+            ', ' + self.channel_desc.title_suffix()
         )
         self.codec_info = codec_instance.__str__()
         self.inf_bits_count = codec_instance.get_inf_bits_count()
@@ -73,8 +79,7 @@ class LdpcExperimentSettings:
     def __str__(self):
         msg = HLINE_STR + '\n'
         msg += 'Channel parameters:\n'
-        msg += f'  Modulation:                        {self.modulation.upper()}\n'
-        msg += f'  Channel output:                    {self.channel_output}\n'
+        msg += '\n'.join(self.channel_desc.summary_lines()) + '\n'
         msg += HLINE_STR + '\n'
         msg += self.codec_info + '\n'
         msg += HLINE_STR + '\n'
@@ -84,7 +89,7 @@ class LdpcExperimentSettings:
 
 class LdpcExperimentInstance:
     """
-    Run LDPC decoder with AWGN channel.
+    Run LDPC decoder with configured channel.
     Has a lot of bulky data, is not an Experiment instance required by the simulator.
     """
     def __init__(self, settings):
@@ -99,35 +104,26 @@ class LdpcExperimentInstance:
             self.iwd = np.zeros((self.codec.get_inf_bits_count(),), dtype=np.uint8)
         self.llr_in = np.zeros(placeholders_shape, dtype=dtype)
         self.llr_out = np.zeros(placeholders_shape, dtype=dtype)
-        self.channel = AwgnQAMChannel(
-            self.settings.modulation, # Modulation
-            self.tx_bits[self.codec.punctured:], # transmitted bits placeholder
-            self.llr_in[self.codec.punctured:], # LLR placeholder
+        self.channel = settings.channel_desc.instantiate(
+            self.tx_bits[self.codec.punctured:],  # transmitted bits placeholder
+            self.llr_in[self.codec.punctured:],  # LLR placeholder
             self.codec.is_azcw()  # Check whether an adapter required
-            )
-        self.is_channel_hard = self.settings.channel_output == 'hard'
+        )
         # Initialize encoder instance
 
-    def run_channel(self, snr_db, rng):
+    def run_channel(self, param, rng):
         """
-        Run AWGN channel
+        Run channel
         """
-        in_ber, in_ser = self.channel.run(snr_db, rng)
-        if self.settings.channel_output == 'hard':
-            self.llr_in[:] = np.sign(self.llr_in)
+        return self.channel.run(param, rng)
 
-        elif self.settings.channel_output == 'received':
-            sigma_noise = self.channel.modulation.sigma_noise(snr_db)
-            self.llr_in[:] *= sigma_noise ** 2 / 2
-        return in_ber, in_ser
-
-    def run(self, snr_db, rng):
+    def run(self, param, rng):
         """
         Perform single experiment trial
         """
         if not self.codec.is_azcw():
             self.codec.generate(rng, self.iwd, self.tx_bits)
-        in_ber, in_ser = self.run_channel(snr_db, rng)
+        in_ber, in_ser = self.run_channel(param, rng)
 
         n_iter = self.codec.decode(self.llr_in, self.llr_out, rng=rng)
         out_ber = self.output_ber(n_iter)

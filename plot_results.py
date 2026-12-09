@@ -65,7 +65,7 @@ def main():
             )
             postprocessing = PostProcessing(
                 experiment.filename,
-                experiment.modulation,
+                experiment.channel_desc,
                 settings.postproc,
             )
             process = mp.Process(

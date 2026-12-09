@@ -26,7 +26,7 @@ import dataclasses
 from enum import IntEnum
 import numpy as np
 
-from .tools import load_pickle, save_pickle, snr_db_str, dataclass_merge
+from .tools import load_pickle, save_pickle, dataclass_merge
 
 
 LOGGER = logging.getLogger(__name__)
@@ -164,33 +164,33 @@ class DataStorage:
             LOGGER.info('File does not exist. Empty simulation results.')
 
         # Initialize scheduling entries
-        self.s_entries = [self.init_s_entry(snr_db) for snr_db in self.sim_settings.snr_array]
+        self.s_entries = [self.init_s_entry(point) for point in self.sim_settings.param_array]
 
         self.__update_batch_size()
         self.__update_pending()
 
-    def update(self, results, snr_db):
+    def update(self, results, point):
         """
         Update corresponding entry with new data
         :param results: DataEntry() list
-        :param snr_db: entry key in this storage
+        :param point: entry key in this storage
         :return: None, updates self
         """
-        self.d_entries[snr_db] = dataclass_merge(self.d_entries.get(snr_db, None), results)
+        self.d_entries[point] = dataclass_merge(self.d_entries.get(point, None), results)
         self.save()
         # Log update event:
-        updated_entry = self.d_entries[snr_db]
+        updated_entry = self.d_entries[point]
         LOGGER.info(
             'Collected %s. %s %1.2e/%1.2e Errors.',
-            snr_db_str(snr_db, self.sim_settings.snr_precision),
+            self.sim_settings.grid_spec.format_point(point, self.sim_settings.param_precision),
             str(updated_entry),
             updated_entry.fe_cum,
             self.sim_settings.max_errors
         )
 
         # Update the scheduling entry:
-        snr_index = np.argwhere(self.sim_settings.snr_array == snr_db).reshape(-1)[0]
-        self.s_entries[snr_index] = self.init_s_entry(snr_db)
+        param_index = np.argwhere(self.sim_settings.param_array == point).reshape(-1)[0]
+        self.s_entries[param_index] = self.init_s_entry(point)
 
         # Re-estimate batch sizes and scheduling entries states
         self.__update_batch_size()
@@ -214,20 +214,20 @@ class DataStorage:
         error_count = np.array([entry.error_count for entry in self.s_entries])
         id_schedule = idx_pending[np.argmin(error_count[idx_pending])]
         self.s_entries[id_schedule].scheduled()
-        snr_db = self.sim_settings.snr_array[id_schedule]
+        point = self.sim_settings.param_array[id_schedule]
         batch_size = int(self.s_entries[id_schedule].batch_size)
         batch_size = min(batch_size, self.sim_settings.max_batch_size)
 
         # Log request event:
         LOGGER.info(
             'Scheduled %s. Batch size %1.4e (%1.4e X %1.4e)',
-            snr_db_str(snr_db, self.sim_settings.snr_precision),
+            self.sim_settings.grid_spec.format_point(point, self.sim_settings.param_precision),
             batch_size * self.sim_settings.chunk_size,
             batch_size,
             self.sim_settings.chunk_size
         )
 
-        return snr_db, batch_size
+        return point, batch_size
 
     def get_pending_count(self):
         """
@@ -242,14 +242,14 @@ class DataStorage:
         """
         data = load_pickle(self.filename)
 
-        # Check the SNR range consistency
-        snr_array = np.array(list(data.keys()))
-        if len(np.unique(np.round(snr_array, self.sim_settings.snr_precision))) != len(snr_array):
-            raise ValueError('SNR precision does not match the data stored in *.pickle')
+        # Check the parameter range consistency
+        param_array = np.array(list(data.keys()))
+        if len(np.unique(np.round(param_array, self.sim_settings.param_precision))) != len(param_array):
+            raise ValueError('Parameter precision does not match the data stored in *.pickle')
 
         # Fill the data
-        for snr_db, entry_dict in data.items():
-            self.d_entries[snr_db] = self.data_type(**entry_dict)
+        for point, entry_dict in data.items():
+            self.d_entries[point] = self.data_type(**entry_dict)
 
     def save(self):
         """
@@ -258,17 +258,17 @@ class DataStorage:
         self.d_entries = dict(sorted(self.d_entries.items()))
 
         data = {}
-        for snr_db, item in self.d_entries.items():
-            data[snr_db] = vars(item)
+        for point, item in self.d_entries.items():
+            data[point] = vars(item)
         save_pickle(self.filename, data)
 
-    def init_s_entry(self, snr_db):
+    def init_s_entry(self, point):
         """
-        Initialize the scheduling entry given the snr point
+        Initialize the scheduling entry given the grid point
         """
-        if snr_db not in self.d_entries:
+        if point not in self.d_entries:
             return DataStorage.SchedulingEntry(self.sim_settings, 0, 0)
-        d_entry = self.d_entries[snr_db]
+        d_entry = self.d_entries[point]
         return DataStorage.SchedulingEntry(self.sim_settings, d_entry.fe_cum, d_entry.tests)
 
     def __update_batch_size(self):
@@ -277,7 +277,7 @@ class DataStorage:
         Set batch size as a maximum among all previous values and a current vlaue
         """
         max_batch_size = 0
-        for i, _ in enumerate(self.sim_settings.snr_array):
+        for i, _ in enumerate(self.sim_settings.param_array):
             max_batch_size = max(self.s_entries[i].batch_size, max_batch_size)
             self.s_entries[i].batch_size = max_batch_size
 
