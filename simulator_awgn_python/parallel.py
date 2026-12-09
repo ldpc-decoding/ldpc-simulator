@@ -48,13 +48,13 @@ def main_loop(experiment_type, experiment_settings, n_workers, mainloop_fcn):
         mainloop_fcn(pool)
 
 
-def schedule_batch(snr_db, batch_size, chunk_size, pool):
+def schedule_batch(channel_param, batch_size, chunk_size, pool):
     """
-    Run single batch for given SNR value. Return multiprocessing async result
+    Run single batch for given channel parameter value. Return multiprocessing async result
     """
     return pool.map_async(
         single_run,
-        [(snr_db, chunk_size)] * batch_size
+        [(channel_param, chunk_size)] * batch_size
     )
 
 
@@ -92,11 +92,14 @@ def single_run(args):
     In the case of crash, stacktrace will be written to file
     :param args: required arguments tuple
     """
-    snr_db, chunk_size = args
+    channel_param, chunk_size = args
     # Use per-process global random state and experiment instance here (see init_pool)
-    entry = __EXP_INSTANCE.run(snr_db, __RNG_INSTANCE)
+    entry = __EXP_INSTANCE.run(channel_param, __RNG_INSTANCE)
     if chunk_size > 1:
-        data = [__EXP_INSTANCE.run(snr_db, __RNG_INSTANCE) for _ in range(chunk_size - 1)]
+        data = [
+            __EXP_INSTANCE.run(channel_param, __RNG_INSTANCE)
+            for _ in range(chunk_size - 1)
+        ]
         entry = dataclass_merge(entry, data)
     return entry
 

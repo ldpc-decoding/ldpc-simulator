@@ -1,0 +1,34 @@
+{
+  "channel": "bsc",
+  "experiment": {
+    "codec": {
+      "type": "BinaryLdpcCodec",
+      "algorithm": "gallager a",
+      "src_dir": "codes",
+      "code": "peg_regular_3_6_5x10_Zc1024.json",
+      "n_iterations": 100,
+      "llr_type": "float32"
+    }
+  },
+  "simulation": {
+    "n_workers": 8,
+    "tau_range": "0.02:0.005:0.06",
+    "max_errors": 200,
+    "min_error_prob": 0.0001,
+    "chunk_size": 10,
+    "max_experiments": 10000000,
+    "log_file": "log_simulator_bsc.log"
+  },
+  "postprocessing": {
+    "confidence_level": 0.95,
+    "pe_threshold": 0.95,
+    "max_degree": 15,
+    "max_degree_ratio": 3,
+    "regression_type": "polynomial"
+  },
+  "visualization": {
+    "ip_address": "127.0.0.1",
+    "start_port": 8888,
+    "update_ms": 5000
+  }
+}

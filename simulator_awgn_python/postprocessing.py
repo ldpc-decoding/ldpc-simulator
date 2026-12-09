@@ -34,7 +34,7 @@ import numpy as np
 from scipy.optimize import minimize
 from scipy.stats import binomtest
 from scipy.interpolate import CubicSpline
-from .channel import Modulation
+from channels import AwgnChannelDescriptor, ChannelDescriptor
 from .tools import load_pickle
 
 
@@ -42,9 +42,20 @@ class PostProcessing:
     """
     Generate text/pandas data frame outputs from raw simulation results
     """
-    def __init__(self, filename, modulation, params):
+    def __init__(self, filename, channel_desc, params):
+        if isinstance(channel_desc, str):
+            channel_desc = AwgnChannelDescriptor(
+                modulation=channel_desc,
+                channel_output='soft',
+            )
+        elif not isinstance(channel_desc, ChannelDescriptor):
+            raise TypeError(
+                'channel_desc must be a ChannelDescriptor or modulation string, '
+                f'got {type(channel_desc).__name__}'
+            )
         # Parameters without default values
-        self.modulation = modulation  # Channel modulation
+        self.channel_desc = channel_desc
+        self.modulation = getattr(channel_desc, 'modulation', None)
         self.filename = filename
 
         # Parameters not subject to change
@@ -101,7 +112,8 @@ class PostProcessing:
 
         txt_file = os.path.splitext(self.filename)[0] + '.txt'
         with self.cache_lock:
-            os.system(f'rm -f {txt_file}')
+            if os.path.isfile(txt_file):
+                os.remove(txt_file)
             self.data = None
 
     def __data_get(self) -> pd.DataFrame:
@@ -147,15 +159,19 @@ class PostProcessing:
         """
         Generate pandas Data Frame from cached data
         """
-        data = dict2pandas(self.pickle_cache)
+        param_name = self.channel_desc.grid_spec.param_name
+        data = dict2pandas(self.pickle_cache, param_name=param_name)
+        x_vals = data[param_name].to_numpy()
         # Add theoretical BER values to immediately detect any bug from plots
-        data['in_ber_ref'] = Modulation(self.modulation).get_ber(data.snr)
+        data['in_ber_ref'] = self.channel_desc.theoretical_in_ber(x_vals)
 
+        higher_is_cleaner = self.channel_desc.grid_spec.higher_is_cleaner
         # Generate smoothed BER/FER curves
         data['fer_fit'] = self.get_bernoulli_fit(
-            data.snr.to_numpy(),
+            x_vals,
             data.fe_cum.to_numpy(),
-            data.tests.to_numpy()
+            data.tests.to_numpy(),
+            higher_is_cleaner=higher_is_cleaner,
         )
         # Typically, errors in individual bits may be dependent.
         # Thus:
@@ -163,9 +179,10 @@ class PostProcessing:
         #    use down-scaled values by the number of bits per single test
         # 2. Bit error rate confidence intervals may be useless
         data['ber_fit'] = self.get_bernoulli_fit(
-            data.snr.to_numpy(),
+            x_vals,
             data.be_cum.to_numpy(),
-            data.tests.to_numpy()
+            data.tests.to_numpy(),
+            higher_is_cleaner=higher_is_cleaner,
         )
 
         return data
@@ -182,29 +199,48 @@ class PostProcessing:
         )
         return p_err - conf_interval.low, conf_interval.high - p_err  # Error 'minus', error 'plus'
 
-    def get_bernoulli_fit(self, snr_range: np.array, n_errors: np.array, n_tests: np.array):
+    def get_bernoulli_fit(
+        self,
+        param_range: np.array,
+        n_errors: np.array,
+        n_tests: np.array,
+        higher_is_cleaner: bool = True,
+    ):
         """
         Try multiple get_bernoulli_fit attempts with different degrees of freedom and
         output the best fit in terms of resulting loss
-        :param snr_range        SNR points
-        :param n_errors         The number of errors
-        :param n_tests          The number of tests conducted
+        :param param_range       Channel parameter points (ascending order)
+        :param n_errors          The number of errors
+        :param n_tests           The number of tests conducted
+        :param higher_is_cleaner True if higher parameter values correspond to cleaner channels
         """
-        pe_raw = n_errors / n_tests
+        param_arr = np.asarray(param_range, dtype=float)
+        errors_arr = np.asarray(n_errors, dtype=float)
+        tests_arr = np.asarray(n_tests, dtype=float)
+
+        if not higher_is_cleaner:
+            param_arr = param_arr[::-1]
+            errors_arr = errors_arr[::-1]
+            tests_arr = tests_arr[::-1]
+
+        pe_raw = errors_arr / tests_arr
 
         # Skip points with error probabilities close to one
-
         idx_skip = np.argwhere(pe_raw > self.params.pe_threshold)
         skip_indx = 0
         if len(idx_skip):
-            skip_indx = np.max(idx_skip) + 1
+            skip_indx = int(np.max(idx_skip)) + 1
 
-        if len(snr_range[skip_indx:]) < self.params.max_degree_ratio:
-            return pe_raw
+        remaining_params = param_arr[skip_indx:]
+        if (
+            len(remaining_params) < self.params.max_degree_ratio
+            or len(np.unique(remaining_params)) < 2
+        ):
+            return pe_raw[::-1].copy() if not higher_is_cleaner else pe_raw
         # Estimate degree: minimum between requested degrees and a fraction of collected points
         degree = min(
             self.params.max_degree + 1,
-            np.int32(np.round(len(snr_range) / self.params.max_degree_ratio))
+            np.int32(np.round(len(param_arr) / self.params.max_degree_ratio))
         )
         # Perform fit
         if self.params.regression_type == 'polynomial':
@@ -214,15 +250,24 @@ class PostProcessing:
         else:
             raise ValueError('Unknown BER/FER fit type')
 
+        fit_params = remaining_params
+        fit_errors = errors_arr[skip_indx:]
+        fit_tests = tests_arr[skip_indx:]
+        if not higher_is_cleaner:
+            fit_params = fit_params[::-1]
+            fit_errors = fit_errors[::-1]
+            fit_tests = fit_tests[::-1]
+
         fit_instance = fit_type(
-            snr_range[skip_indx:],  # SNR points
-            n_errors[skip_indx:],  # The number of errors
-            n_tests[skip_indx:],  # The number of experiments
+            fit_params,  # Parameter points (ascending)
+            fit_errors,  # The number of errors
+            fit_tests,  # The number of experiments
             degree,  # Regression degree
         )
         # Polynomial regression
-        pe_raw[skip_indx:] = fit_instance.fit()[0]
-        return pe_raw
+        fitted = fit_instance.fit()[0]
+        pe_raw[skip_indx:] = fitted[::-1] if not higher_is_cleaner else fitted
+        return pe_raw[::-1].copy() if not higher_is_cleaner else pe_raw
 
 
 class BerFit:
@@ -243,8 +288,11 @@ class BerFit:
         """
         Shift the SNR range to [0, 1] interval
         """
-        snr_span = np.max(snr_range) - np.min(snr_range)
-        return (snr_range - np.min(snr_range)) / snr_span
+        snr_min = np.min(snr_range)
+        snr_span = np.max(snr_range) - snr_min
+        if snr_span == 0:
+            return np.zeros_like(snr_range, dtype=float)
+        return (snr_range - snr_min) / snr_span
 
     def loss_from_points(self, log_pe):
         """
@@ -350,31 +398,21 @@ class BerFitSpline(BerFit):
         return self.loss_from_points(log_pe)
 
 
-def dict2pandas(data_dict):
+def dict2pandas(data_dict, param_name='snr'):
     """
     Convert dictionary loaded for postprocessing to pandas dataframe
     """
     entries = list(data_dict.values())
-    snr_range = np.array([float(k) for k in list(data_dict.keys())])
+    param_range = np.array([float(k) for k in list(data_dict.keys())])
 
     # Create Pandas dataframe
     data = pd.DataFrame()
-    # Signal-to-noise ratio range
-    data['snr'] = snr_range
+    # Channel parameter range
+    data[param_name] = param_range
     # Copy cumulative statistics
     fields = ['tests', 'fe_cum', 'be_cum', 'in_be_cum', 'fer_e_minus', 'fer_e_plus']
     for field in fields:
         data[field] = np.array([e[field] for e in entries])
-
-    # Drop points having zero tests
-    data = data.drop(data[data.tests == 0].index)
-    # Drop points having zero frame errors
-    data = data.drop(data[data.fe_cum == 0].index)
-
-    # Derive values requiring division by the number of tests
-    data['fer'] = data.fe_cum / data.tests
-    data['ber'] = data.be_cum / data.tests
-    data['in_ber'] = data.in_be_cum / data.tests
 
     # Drop points having zero tests
     data = data.drop(data[data.tests == 0].index)

@@ -69,26 +69,56 @@ See [example.sh](example.sh) for more details.
 
 ## Binary erasure channel (BEC)
 
-Run a BEC experiment from the repository root:
+Generate the QC-LDPC code files and run a BEC experiment from the repository root:
 
 ```console
-python3 ldpc_qc_matrix.py -c ldpc_savin_4_8_12_24.txt --Zc 54
-python3 main.py -c experiments/experiment_bec.json
+python3 ldpc_qc_matrix.py -c peg_regular_3_6_5x10.txt --Zc 1024
+python3 main.py -c experiments/experiment_bec.json --no-run-plots
 ```
 
-The [BEC configuration](experiments/experiment_bec.json) specifies a binary
-ALIST matrix, the iteration limit, an epsilon grid, the number of frames per
-point, a seed, and the output path. Each frame transmits the all-zero codeword
-without puncturing. The channel independently erases each bit with probability
-`epsilon`. Flooding belief propagation uses the same iteration convention as
-the BEC decoder in `ldpc-density-evolution`.
+The first command writes `codes/peg_regular_3_6_5x10_Zc1024.json` and
+`codes/peg_regular_3_6_5x10_Zc1024_pcm.alist` from the shift matrix in
+`ldpc_qc_data/`.
 
-The experiment writes a tab-separated table to `data/bec_savin.txt`. Use
-`residual_erasure_rate` to compare with density evolution. It counts unresolved
-bits among all transmitted bits. The expected BER with an independent fair
-guess for each unresolved bit is half that rate. `frame_erasure_rate` is the
-fraction of frames with at least one unresolved bit. BEC runs use a fixed
-number of frames per point and write the table directly.
+The [BEC configuration](experiments/experiment_bec.json) uses the unified
+channel format with `"channel": "bec"`, `experiment.codec` set to `BecCodec`
+(`n_iterations` defaults to `50` and uses `BinLdpcBecDecoder`), and
+`simulation.epsilon_range` specified as a short range (`"0.1:0.1:0.9"`), list,
+or scalar within `[0.0, 1.0]`. Each frame transmits the all-zero codeword when
+the code JSON omits `generator`, or an encoded codeword otherwise. The channel
+independently erases each non-punctured bit with probability `epsilon`, writing
+`0.0` for erased positions and `+1.0` or `-1.0` for intact bits.
+
+The simulator schedules grid points from highest erasure probability to lowest
+and stops each point using `max_errors`, `max_experiments`, and
+`min_error_prob`. Results are saved in `data/` as a `.pickle` checkpoint and a
+space-separated `PostProcessing` `.txt` table containing `epsilon`,
+`in_ber_ref` (equal to `epsilon`), `fer`, `ber`, `fer_fit`, and `ber_fit`.
+In BEC runs, `ber` records the fraction of bits left unresolved or incorrect
+(equal to the residual erasure rate under flooding belief propagation on AZCW)
+and `fer` records the frame erasure rate.
+
+## Binary symmetric channel (BSC)
+
+Run a BSC Gallager A experiment from the repository root:
+
+```console
+python3 main.py -c experiments/experiment_bsc_gallager_a.json --no-run-plots
+```
+
+Omit `--no-run-plots` to start the live Dash plot server during the run, or
+inspect saved results afterwards with `plot_results.py`.
+
+The [BSC configuration](experiments/experiment_bsc_gallager_a.json) sets
+`"channel": "bsc"` (with hard decisions `+1.0` and `-1.0`), `experiment.codec`
+with `"type": "BinaryLdpcCodec"` and `"algorithm": "gallager a"` on
+`codes/peg_regular_3_6_5x10_Zc1024.json`, and `simulation.tau_range` in short
+MATLAB-like range syntax (`"0.02:0.005:0.06"`). Scalar values and lists are
+also accepted as long as every crossover probability `tau` lies in `[0.0, 0.5]`.
+
+The simulator schedules points from highest `tau` to lowest `tau` and writes
+results to `data/` as `.pickle` and space-separated `.txt` files with a `tau`
+column and `in_ber_ref` equal to `tau`.
 
 ## Interactive decision-energy explorer
 

@@ -148,7 +148,7 @@ class SimulatorApp:
         """
         postproc_instance = PostProcessing(
             exp_params.filename,
-            exp_params.modulation,
+            exp_params.channel_desc,
             self.settings.postproc
         )
         self.postproc_instances.append(postproc_instance)
@@ -223,15 +223,15 @@ def do_simulate_awgn_fec(pool, storage, exp_settings):
     while not storage.is_simulation_complete():
         # Collect data (if the number of scheduled task reached maximum):
         if len(task_queue) > look_ahead or storage.get_pending_count() == 0:
-            got_snr_db, async_result = task_queue.pop(0)
+            got_param, async_result = task_queue.pop(0)
             batch_data = async_result.get()
             bitrate_printer.print(len(batch_data))
-            storage.update(batch_data, got_snr_db)
+            storage.update(batch_data, got_param)
         # Schedule data:
         if storage.get_pending_count():  # May change afer storage.update()
-            scheduled_snr_db, batch_size = storage.request_batch()
-            async_result = schedule_batch(scheduled_snr_db, int(batch_size), chunk_size, pool)
-            task_queue.append((scheduled_snr_db, async_result))
+            scheduled_param, batch_size = storage.request_batch()
+            async_result = schedule_batch(scheduled_param, int(batch_size), chunk_size, pool)
+            task_queue.append((scheduled_param, async_result))
     # Reset bit-rate printing
     bitrate_printer.stop()
 
@@ -294,5 +294,6 @@ def run_plot_server(postproc_instance, vis_settings, exp_settings):
         PlotServer(
             exp_settings.title,
             vis_settings,
-            postproc_instance=postproc_instance
+            postproc_instance=postproc_instance,
+            grid_spec=exp_settings.channel_desc.grid_spec,
         ).run()
